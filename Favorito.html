@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Emdep — Gestión Órdenes</title>
+
+  <!-- Bootstrap & Icons & SheetJS & Chart.js -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg1:#0f2027; --bg2:#203a43; --bg3:#2c5364; --accent:#08f0f0;
+    }
+    body{
+      background: linear-gradient(135deg,var(--bg1),var(--bg2),var(--bg3));
+      color:#e6f7ff;
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing:antialiased;
+    }
+    .navbar{ background: rgba(0,0,0,0.6)!important; border-bottom:1px solid rgba(0,255,255,0.06); }
+    .brand-emdep{ font-weight:700; font-size:1.15rem; color:var(--accent); text-shadow:0 0 12px rgba(0,255,255,0.08); }
+    .top-clients{ display:flex; gap:12px; overflow:auto; padding:14px; margin:14px; }
+    .client-card{
+      min-width:260px; background:rgba(255,255,255,0.03); border-radius:12px; padding:12px;
+      border:1px solid rgba(0,255,255,0.06); box-shadow:0 8px 20px rgba(0,0,0,0.4);
+    }
+    .client-card h6{ color:var(--accent); }
+    .kanban-section{ margin:0 14px 22px 14px; }
+    .orders-grid{ display:flex; flex-direction:column; gap:12px; }
+    .order-card{
+      background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.55));
+      border-radius:10px; padding:12px; color:#fff;
+      border-left:6px solid transparent; box-shadow:0 10px 30px rgba(0,0,0,0.45);
+    }
+    .order-card:hover{ transform:translateY(-3px); transition:all .12s; box-shadow:0 18px 36px rgba(0,0,0,0.55); }
+    .priority-verde{ border-left-color:#16a34a!important; }
+    .priority-amarillo{ border-left-color:#f59e0b!important; }
+    .priority-rojo{ border-left-color:#ef4444!important; }
+    .small-muted{ color:#bcdbe6; font-size:0.95rem; }
+
+    .kpi-row{ display:flex; gap:20px; align-items:center; justify-content:center; margin-top:6px; margin-bottom:18px;}
+    .kpi-circle{
+      width:120px;height:120px;border-radius:50%;
+      background:rgba(255,255,255,0.03);display:flex;flex-direction:column;align-items:center;justify-content:center;
+      font-weight:800;color:var(--accent);border:1px solid rgba(0,255,255,0.06);
+      box-shadow:0 0 14px rgba(0,255,255,0.04) inset;
+    }
+    .kpi-circle small{ font-weight:600;color:#dff8ff;margin-top:6px;font-size:12px; }
+
+    .btn-neon{ background:linear-gradient(90deg,#0ea5a4,#22c1c3); color:#001; font-weight:700; box-shadow:0 8px 26px rgba(0,255,255,0.06); }
+    .btn-outline-neon{ border:1px solid rgba(0,255,255,0.12); color:var(--accent); background:transparent; }
+
+    input,select,textarea{ background: rgba(255,255,255,0.03); color:#fff; border:1px solid rgba(255,255,255,0.04); }
+    textarea{ min-height:120px; }
+
+    /* responsive */
+    @media(max-width:900px){
+      .top-clients{ flex-direction:column; }
+      .client-card{ min-width:unset; width:100%; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="navbar navbar-dark px-3">
+    <div class="d-flex align-items-center gap-3">
+      <div class="brand-emdep"><i class="fa-solid fa-rocket"></i> Emdep</div>
+      <div class="small-muted">Gestión Órdenes · Prioridad & Comentarios</div>
+    </div>
+    <div class="ms-auto d-flex gap-2 align-items-center">
+      <button id="btnAddOrder" class="btn btn-neon btn-sm"><i class="fa-solid fa-plus"></i> Nueva orden</button>
+      <button id="btnAddClient" class="btn btn-outline-neon btn-sm"><i class="fa-solid fa-user-plus"></i> Cliente</button>
+      <button id="btnExport" class="btn btn-success btn-sm"><i class="fa-solid fa-file-excel"></i> Exportar</button>
+      <label class="btn btn-secondary btn-sm mb-0">
+        <i class="fa-solid fa-file-import"></i> Importar
+        <input id="fileImport" type="file" accept=".xlsx" hidden>
+      </label>
+    </div>
+  </nav>
+
+  <!-- Clients top -->
+  <div id="clientsContainer" class="top-clients"></div>
+
+  <div class="kanban-section container-fluid">
+    <div class="row">
+      <div class="col-md-8">
+        <h5 style="color:var(--accent); margin-bottom:8px">Órdenes (por cliente)</h5>
+        <div id="ordersArea" class="orders-grid"></div>
+      </div>
+      <div class="col-md-4">
+        <h5 style="color:var(--accent); text-align:center">Indicadores</h5>
+        <div class="kpi-row">
+          <div class="kpi-circle">
+            <div id="kpiOrdenes" style="font-size:28px">0</div>
+            <small>Órdenes</small>
+          </div>
+          <div class="kpi-circle">
+            <div id="kpiPiezas" style="font-size:28px">0</div>
+            <small>Piezas</small>
+          </div>
+        </div>
+        <div style="margin-top:8px">
+          <h6 style="color:var(--accent); text-align:center">Órdenes por cliente</h6>
+          <canvas id="chartClientes" height="180"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add Client -->
+  <div class="modal fade" id="modalClient" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content bg-dark text-light">
+        <form id="formClient">
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fa-solid fa-user-plus"></i> Nuevo cliente</h5>
+            <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <label>Nombre</label>
+            <input id="clientName" class="form-control" placeholder="Ej: Lear 213" required>
+            <label class="mt-2">Color (hex o nombre)</label>
+            <input id="clientColor" class="form-control" placeholder="#00e5ff o cyan" value="#08f0f0">
+            <div class="small-muted mt-2">El color define el borde del cuadro del cliente.</div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-neon" type="submit">Agregar cliente</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Add Order -->
+  <div class="modal fade" id="modalOrder" tabindex="-1">
+    <div class="modal-dialog modal-xl">
+      <div class="modal-content bg-dark text-light">
+        <form id="formOrder">
+          <div class="modal-header">
+            <h5 class="modal-title"><i class="fa-solid fa-file-circle-plus"></i> Nueva orden</h5>
+            <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-2">
+              <div class="col-md-4">
+                <label>Número de orden</label>
+                <input id="orderId" class="form-control" placeholder="2025hn-04455" required>
+              </div>
+              <div class="col-md-4">
+                <label>Cliente</label>
+                <select id="orderClient" class="form-select" required></select>
+              </div>
+              <div class="col-md-4">
+                <label>Fecha de entrega</label>
+                <input id="orderDelivery" type="date" class="form-control" required>
+                <div class="small-muted">Plazo por defecto: 14 días desde hoy (puedes cambiarlo).</div>
+              </div>
+            </div>
+
+            <hr>
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <label class="mb-0">OTs e ítems</label>
+              <div>
+                <button id="btnAddOT" class="btn btn-sm btn-outline-neon">+ OT</button>
+                <button id="btnAddSample" class="btn btn-sm btn-outline-neon">Ejemplo</button>
+              </div>
+            </div>
+
+            <div id="otsContainer"></div>
+
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-neon" type="submit"><i class="fa-solid fa-floppy-disk"></i> Guardar orden</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Client Orders (dynamic) and Order Comments are dynamic modals created in JS -->
+
+  <!-- Bootstrap JS -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<script>
+/* ========== Storage keys & state ========== */
+const STORAGE_ORDERS = 'emdep_orders_v2';
+const STORAGE_CLIENTS = 'emdep_clients_v2';
+
+let orders = []; // { id, client, delivery, created, ots:[{num, items:[{sku,qty,itemId}]}], comments:[{ts,text}] }
+let clients = []; // {name, color}
+
+/* ========== Utilities ========== */
+function uid(prefix='id'){ return prefix + Math.random().toString(36).slice(2,9); }
+function fmtDate(d){ if(!d) return ''; const dt = new Date(d); return dt.toISOString().split('T')[0]; }
+function saveAll(){ localStorage.setItem(STORAGE_ORDERS, JSON.stringify(orders)); localStorage.setItem(STORAGE_CLIENTS, JSON.stringify(clients)); renderAll(); }
+function loadAll(){
+  orders = JSON.parse(localStorage.getItem(STORAGE_ORDERS) || '[]');
+  clients = JSON.parse(localStorage.getItem(STORAGE_CLIENTS) || '[]');
+  if(!clients || !clients.length){
+    clients = [
+      {name:'Lear 213', color:'#09c8c8'},
+      {name:'Lear 214', color:'#7dd3fc'},
+      {name:'Yazaki Nicaragua', color:'#7c3aed'},
+      {name:'Yazaki El Salvador', color:'#f59e0b'},
+      {name:'Yazaki Colombia', color:'#34d399'},
+      {name:'Aptiv', color:'#60a5fa'}
+    ];
+    saveAll();
+  }
+}
+function daysLeft(delivery){
+  const today = new Date(); const d = new Date(delivery);
+  return Math.ceil((d - today)/(1000*3600*24));
+}
+function priorityClass(delivery){
+  const d = daysLeft(delivery);
+  if(d <= 3) return 'priority-rojo';
+  if(d <= 7) return 'priority-amarillo';
+  return 'priority-verde';
+}
+
+/* ========== Rendering UI ========== */
+const clientsContainer = document.getElementById('clientsContainer');
+const ordersArea = document.getElementById('ordersArea');
+let chartClients = null;
+
+function renderClientsTop(){
+  clientsContainer.innerHTML = '';
+  clients.forEach(c=>{
+    const clientOrders = orders.filter(o=>o.client===c.name);
+    const otCount = clientOrders.reduce((acc,o)=> acc + (o.ots?.length||0), 0);
+    const card = document.createElement('div');
+    card.className = 'client-card';
+    card.style.borderColor = c.color || '#08f0f0';
+    card.innerHTML = `
+      <div class="d-flex justify-content-between align-items-start">
+        <h6 style="margin:0;color:${c.color}">${c.name}</h6>
+        <div class="small-muted">Órdenes: <strong>${clientOrders.length}</strong></div>
+      </div>
+      <div class="small-muted">OTs: <strong>${otCount}</strong></div>
+      <div class="mt-2 d-flex gap-2">
+        <button class="btn btn-sm btn-outline-neon" onclick='openClientModal("${escapeQuotes(c.name)}")'>Ver órdenes</button>
+        <button class="btn btn-sm btn-outline-neon" onclick='filterClient("${escapeQuotes(c.name)}")'>Filtrar</button>
+        <button class="btn btn-sm btn-outline-neon" onclick='editClient("${escapeQuotes(c.name)}")'>Editar</button>
+      </div>
+    `;
+    clientsContainer.appendChild(card);
+  });
+  // "Add client" small card
+  const addCard = document.createElement('div');
+  addCard.className = 'client-card d-flex align-items-center justify-content-center';
+  addCard.style.minWidth='160px';
+  addCard.innerHTML = `<button id="openAddClientBtn" class="btn btn-neon"><i class="fa-solid fa-user-plus"></i> Nuevo cliente</button>`;
+  clientsContainer.appendChild(addCard);
+  document.getElementById('openAddClientBtn').addEventListener('click', ()=> new bootstrap.Modal(document.getElementById('modalClient')).show());
+}
+
+function escapeQuotes(s){ return s.replace(/"/g,'\\"'); }
+
+/* Orders view: since user wants clients up and orders inside modal, the main ordersArea will show recent orders */
+function renderOrdersList(filterName=''){
+  ordersArea.innerHTML = '';
+  let list = orders;
+  if(filterName) list = orders.filter(o=>o.client===filterName);
+  // show each order as folder-like card
+  list.forEach(o=>{
+    const pr = priorityClass(o.delivery);
+    const clientObj = clients.find(c=>c.name===o.client);
+    const borderColor = clientObj?.color || '#08f0f0';
+    const div = document.createElement('div');
+    div.className = `order-card ${pr}`;
+    div.style.borderColor = borderColor;
+    // count items & OTs
+    const otCount = o.ots?.length || 0;
+    const itemsCount = o.ots?.reduce((acc,ot)=> acc + (ot.items?.length||0), 0) || 0;
+    div.innerHTML = `
+      <div class="d-flex justify-content-between">
+        <div>
+          <div style="font-weight:700; font-size:1.05rem">${o.id} <small class="small-muted">· ${o.client}</small></div>
+          <div class="small-muted">Entrega: ${o.delivery} · Días: <strong>${daysLeft(o.delivery)}</strong></div>
+          <div class="small-muted">OTs: <strong>${otCount}</strong> · Ítems: <strong>${itemsCount}</strong></div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+          <div>
+            <button class="btn btn-sm btn-outline-neon" onclick='openComments("${o.id}")'><i class="fa-solid fa-comments"></i> Comentarios</button>
+            <button class="btn btn-sm btn-outline-neon" onclick='downloadOrderSheet("${o.id}")'><i class="fa-solid fa-download"></i> Excel</button>
+            <button class="btn btn-sm btn-danger" onclick='deleteOrder("${o.id}")'><i class="fa-solid fa-trash"></i> Cancelar</button>
+          </div>
+          <div>
+            <button class="btn btn-sm btn-light" onclick='toggleOrderDetails("${o.id}")'>Ver OTs</button>
+          </div>
+        </div>
+      </div>
+      <div id="details-${o.id}" style="display:none; margin-top:10px">
+        ${renderOTsInline(o)}
+      </div>
+    `;
+    ordersArea.appendChild(div);
+  });
+}
+
+function renderOTsInline(order){
+  if(!order.ots || !order.ots.length) return '<div class="small-muted">Sin OTs</div>';
+  let html = '<div class="mt-2">';
+  order.ots.forEach(ot=>{
+    html += `<div style="padding:8px;background:rgba(255,255,255,0.02);border-radius:8px;margin-bottom:6px">
+      <div style="font-weight:700">${ot.num}</div>
+      <div class="small-muted">Items: ${ot.items.map(it=>`${it.sku}(${it.qty})`).join(', ')}</div>
+    </div>`;
+  });
+  html += '</div>';
+  return html;
+}
+
+/* Client modal: show orders of client */
+function openClientModal(clientName){
+  const clientOrders = orders.filter(o=>o.client===clientName);
+  let modalHtml = `<div class="modal fade" id="modalClientOrders" tabindex="-1"><div class="modal-dialog modal-xl"><div class="modal-content bg-dark text-light"><div class="modal-header"><h5 class="modal-title">${clientName} — Órdenes</h5><button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body">`;
+  if(!clientOrders.length) modalHtml += `<div class="small-muted p-2">No hay órdenes</div>`;
+  clientOrders.forEach(o=>{
+    modalHtml += `<div class="order-card ${priorityClass(o.delivery)}" style="margin-bottom:10px;border-color:${(clients.find(c=>c.name===clientName)||{color:'#08f0f0'}).color}">
+      <div class="d-flex justify-content-between">
+        <div>
+          <div style="font-weight:700">${o.id} <small class="small-muted">· entrega ${o.delivery}</small></div>
+          <div class="small-muted">OTs: ${o.ots.length} · Ítems: ${o.ots.reduce((a,ot)=>a+ot.items.length,0)}</div>
+        </div>
+        <div>
+          <button class="btn btn-sm btn-outline-neon" onclick='openComments("${o.id}")'>Comentarios</button>
+          <button class="btn btn-sm btn-danger" onclick='deleteOrder("${o.id}");document.querySelector("#modalClientOrders .btn-close")?.click()'>Cancelar</button>
+        </div>
+      </div>
+      <div class="mt-2">`;
+    o.ots.forEach(ot=>{
+      modalHtml += `<div style="padding:8px;background:rgba(255,255,255,0.02);border-radius:8px;margin-bottom:6px">
+        <div style="font-weight:700">${ot.num}</div>
+        <div class="small-muted">Items: ${ot.items.map(it=>`${it.sku}(${it.qty})`).join(' · ')}</div>
+      </div>`;
+    });
+    modalHtml += `</div></div>`;
+  });
+  modalHtml += `</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button></div></div></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  const m = new bootstrap.Modal(document.getElementById('modalClientOrders'));
+  m.show();
+  document.getElementById('modalClientOrders').addEventListener('hidden.bs.modal', ()=> document.getElementById('modalClientOrders')?.remove());
+}
+
+/* ========== Comments modal ========== */
+function openComments(orderId){
+  const order = orders.find(o=>o.id===orderId);
+  if(!order) return alert('Orden no encontrada');
+  const comments = order.comments || [];
+  let modalHtml = `<div class="modal fade" id="modalComments" tabindex="-1"><div class="modal-dialog"><div class="modal-content bg-dark text-light"><div class="modal-header"><h5 class="modal-title">Comentarios · ${orderId}</h5><button class="btn-close btn-close-white" data-bs-dismiss="modal"></button></div><div class="modal-body">`;
+  modalHtml += `<div id="commentsList" style="max-height:260px;overflow:auto;margin-bottom:10px">`;
+  if(!comments.length) modalHtml += `<div class="small-muted p-2">Sin comentarios</div>`;
+  comments.forEach(c=> modalHtml += `<div style="padding:8px;border-radius:8px;background:rgba(255,255,255,0.02);margin-bottom:8px"><div style="font-size:12px;color:#bcdbe6">${new Date(c.ts).toLocaleString()}</div><div style="margin-top:6px">${escapeHtml(c.text)}</div></div>`);
+  modalHtml += `</div>`;
+  modalHtml += `<textarea id="commentText" class="form-control" placeholder="Agregar comentario..."></textarea>`;
+  modalHtml += `</div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button><button class="btn btn-neon" id="saveCommentBtn">Guardar</button></div></div></div></div>`;
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+  const modal = new bootstrap.Modal(document.getElementById('modalComments'));
+  modal.show();
+  document.getElementById('saveCommentBtn').addEventListener('click', ()=>{
+    const txt = document.getElementById('commentText').value.trim();
+    if(!txt) return alert('Comentario vacío');
+    order.comments = order.comments || [];
+    order.comments.push({ ts: new Date().toISOString(), text: txt });
+    saveAll();
+    modal.hide();
+  });
+  document.getElementById('modalComments').addEventListener('hidden.bs.modal', ()=> document.getElementById('modalComments')?.remove());
+}
+
+/* ========== Add/Edit Client logic ========== */
+document.getElementById('btnAddClient').addEventListener('click', ()=> new bootstrap.Modal(document.getElementById('modalClient')).show());
+document.getElementById('formClient').addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const name = document.getElementById('clientName').value.trim();
+  const color = document.getElementById('clientColor').value.trim() || '#08f0f0';
+  if(!name) return alert('Nombre requerido');
+  if(clients.some(c=>c.name===name)) return alert('Cliente ya existe');
+  clients.push({ name, color });
+  document.getElementById('clientName').value=''; document.getElementById('clientColor').value='#08f0f0';
+  saveAll();
+  new bootstrap.Modal(document.getElementById('modalClient')).hide();
+});
+
+/* Edit client (name/color) */
+function editClient(name){
+  const client = clients.find(c=>c.name===name);
+  if(!client) return;
+  // reuse modalClient but prefill
+  document.getElementById('clientName').value = client.name;
+  document.getElementById('clientColor').value = client.color || '#08f0f0';
+  const modal = new bootstrap.Modal(document.getElementById('modalClient'));
+  modal.show();
+  // temporarily change submit handler to update
+  const form = document.getElementById('formClient');
+  const original = form.onsubmit;
+  form.onsubmit = function(ev){
+    ev.preventDefault();
+    const newName = document.getElementById('clientName').value.trim();
+    const newColor = document.getElementById('clientColor').value.trim() || '#08f0f0';
+    if(!newName) return alert('Nombre requerido');
+    // update client and orders referencing it
+    client.name = newName; client.color = newColor;
+    orders.forEach(o=> { if(o.client === name) o.client = newName; });
+    saveAll();
+    modal.hide();
+    // restore handler
+    form.onsubmit = original;
+    form.reset();
+  };
+}
+
+/* ========== Add Order modal logic ========== */
+const modalOrderEl = document.getElementById('modalOrder');
+const modalOrder = new bootstrap.Modal(modalOrderEl);
+document.getElementById('btnAddOrder').addEventListener('click', ()=> {
+  document.getElementById('formOrder').reset();
+  // populate client select
+  const sel = document.getElementById('orderClient');
+  sel.innerHTML = '<option value="">— seleccionar —</option>';
+  clients.forEach(c=> sel.innerHTML += `<option value="${c.name}">${c.name}</option>`);
+  // default delivery = today + 14
+  const d = new Date(); d.setDate(d.getDate()+14); document.getElementById('orderDelivery').value = fmtDate(d);
+  document.getElementById('otsContainer').innerHTML = '';
+  modalOrder.show();
+});
+
+document.getElementById('btnAddOT').addEventListener('click', (e)=>{
+  e.preventDefault();
+  addOTRow();
+});
+document.getElementById('btnAddSample').addEventListener('click', (e)=>{
+  e.preventDefault();
+  // add sample order with 2 OT and several items
+  addOTRow({ num:'OT-1001', items:[ {sku:'P-001',qty:50}, {sku:'P-002',qty:20} ] });
+  addOTRow({ num:'OT-1002', items:[ {sku:'X-10',qty:10} ] });
+});
+
+function addOTRow(data){
+  const container = document.getElementById('otsContainer');
+  const otDiv = document.createElement('div');
+  otDiv.className = 'mb-2 p-2';
+  otDiv.style.background='rgba(255,255,255,0.02)';
+  otDiv.innerHTML = `
+    <div class="d-flex gap-2 mb-2">
+      <input class="form-control form-control-sm ot-num" placeholder="Número OT" value="${data?.num||''}" style="flex:1">
+      <button class="btn btn-sm btn-outline-neon btnAddItem">+ item</button>
+      <button class="btn btn-sm btn-danger btnRemoveOT">Eliminar OT</button>
+    </div>
+    <div class="items"></div>
+  `;
+  container.appendChild(otDiv);
+
+  const itemsContainer = otDiv.querySelector('.items');
+  otDiv.querySelector('.btnAddItem').addEventListener('click', (ev)=>{ ev.preventDefault(); addItemRow(itemsContainer); });
+  otDiv.querySelector('.btnRemoveOT').addEventListener('click', ()=> otDiv.remove());
+  (data?.items||[]).forEach(it=> addItemRow(itemsContainer, it));
+}
+
+function addItemRow(container, item){
+  const itemId = uid('itm');
+  const row = document.createElement('div');
+  row.className = 'd-flex gap-2 mb-2 align-items-center';
+  row.dataset.itemId = itemId;
+  row.innerHTML = `
+    <input class="form-control form-control-sm item-sku" placeholder="SKU" value="${item?.sku||''}" style="flex:1">
+    <input class="form-control form-control-sm item-qty" type="number" min="0" value="${item?.qty||1}" style="width:110px">
+    <button class="btn btn-sm btn-danger btnRemoveItem">-</button>
+  `;
+  container.appendChild(row);
+  row.querySelector('.btnRemoveItem').addEventListener('click', ()=> row.remove());
+}
+
+document.getElementById('formOrder').addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const id = document.getElementById('orderId').value.trim();
+  const client = document.getElementById('orderClient').value;
+  const delivery = document.getElementById('orderDelivery').value;
+  if(!id || !client || !delivery) return alert('Id, cliente y fecha de entrega son obligatorios');
+  // build OTs
+  const ots = [];
+  document.querySelectorAll('#otsContainer > div').forEach(otEl=>{
+    const num = otEl.querySelector('.ot-num').value.trim() || `OT-${Math.random().toString(36).slice(2,5)}`;
+    const items = [];
+    otEl.querySelectorAll('.items > div').forEach(row=>{
+      const sku = row.querySelector('.item-sku').value.trim();
+      const qty = Number(row.querySelector('.item-qty').value) || 0;
+      if(sku && qty>0) items.push({ sku, qty, itemId: row.dataset.itemId || uid('itm') });
+    });
+    if(items.length) ots.push({ num, items });
+  });
+  if(!ots.length) return alert('Agrega al menos 1 ítem');
+  const created = new Date().toISOString();
+  orders.push({ id, client, delivery, created, ots, comments: [] });
+  saveAll();
+  modalOrder.hide();
+});
+
+/* ========== Delete order and download single order sheet ========== */
+function deleteOrder(orderId){
+  if(!confirm('Cancelar y eliminar esta orden?')) return;
+  orders = orders.filter(o=>o.id !== orderId);
+  saveAll();
+}
+function downloadOrderSheet(orderId){
+  const o = orders.find(x=>x.id===orderId);
+  if(!o) return;
+  const rows = [];
+  (o.ots||[]).forEach(ot=>{
+    (ot.items||[]).forEach(it=>{
+      rows.push({
+        Orden: o.id,
+        Cliente: o.client,
+        Entrega: o.delivery,
+        OT: ot.num,
+        SKU: it.sku,
+        Cantidad: it.qty,
+        Comentarios: (o.comments || []).map(c=>c.text).join(' | ')
+      });
+    });
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "orden");
+  XLSX.writeFile(wb, `${o.id}.xlsx`);
+}
+
+/* ========== Export global & Import ========= */
+document.getElementById('btnExport').addEventListener('click', ()=>{
+  const rows = [];
+  orders.forEach(o=>{
+    o.ots.forEach(ot=>{
+      ot.items.forEach(it=>{
+        rows.push({ Orden: o.id, Cliente: o.client, Entrega: o.delivery, OT: ot.num, SKU: it.sku, Cantidad: it.qty, Comentarios: (o.comments||[]).map(c=>c.text).join(' | ') });
+      });
+    });
+  });
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "ordenes");
+  XLSX.writeFile(wb, 'emdep_ordenes.xlsx');
+});
+
+document.getElementById('fileImport').addEventListener('change', async (ev)=>{
+  const f = ev.target.files[0]; if(!f) return;
+  const data = await f.arrayBuffer();
+  const wb = XLSX.read(data);
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, {defval:''});
+  // group by Orden -> OT -> items
+  const map = {};
+  rows.forEach(r=>{
+    const oid = r.Orden || (`ORD-${Math.random().toString(36).slice(2,6)}`);
+    const cli = r.Cliente || 'Cliente';
+    const ent = r.Entrega || fmtDate(new Date());
+    const otNum = r.OT || `OT-${Math.random().toString(36).slice(2,5)}`;
+    const sku = r.SKU || 'SKU';
+    const qty = Number(r.Cantidad) || 0;
+    if(!map[oid]) map[oid] = { id: oid, client: cli, delivery: ent, created: new Date().toISOString(), ots: {}, comments: [] };
+    if(!map[oid].ots[otNum]) map[oid].ots[otNum] = [];
+    map[oid].ots[otNum].push({ sku, qty, itemId: uid('itm') });
+    // ensure client exists
+    if(cli && !clients.some(c=>c.name===cli)) clients.push({ name:cli, color: '#08f0f0' });
+  });
+  // transform
+  const newOrders = [];
+  Object.keys(map).forEach(oid=>{
+    const o = map[oid];
+    const ots = [];
+    Object.keys(o.ots).forEach(otnum => ots.push({ num: otnum, items: o.ots[otnum] }));
+    newOrders.push({ id: o.id, client: o.client, delivery: o.delivery, created: o.created, ots, comments: o.comments || [] });
+  });
+  // Replace or append? Ask user: we'll append to existing to be safer
+  if(newOrders.length){
+    if(confirm(`Se importarán ${newOrders.length} orden(es). ¿Deseas reemplazar las existentes? (Aceptar = reemplazar, Cancelar = añadir)`)){
+      orders = newOrders;
+    } else {
+      orders = orders.concat(newOrders);
+    }
+    saveAll();
+    alert('Importación completada');
+  } else {
+    alert('No se detectaron filas para importar');
+  }
+  ev.target.value = '';
+});
+
+/* ========== Charts & KPIs ========= */
+function renderKPIsAndCharts(){
+  const totalOrders = orders.length;
+  const totalPieces = orders.reduce((acc,o)=> acc + (o.ots?.reduce((a,ot)=> a + (ot.items?.reduce((s,it)=> s + (Number(it.qty)||0),0) || 0),0) || 0), 0);
+  document.getElementById('kpiOrdenes').innerText = totalOrders;
+  document.getElementById('kpiPiezas').innerText = totalPieces;
+
+  // chart orders per client
+  const counts = {};
+  clients.forEach(c => counts[c.name] = 0);
+  orders.forEach(o => counts[o.client] = (counts[o.client]||0) + 1);
+  const labels = Object.keys(counts);
+  const data = labels.map(l=> counts[l]);
+  const ctx = document.getElementById('chartClientes').getContext('2d');
+  if(chartClients) chartClients.destroy();
+  chartClients = new Chart(ctx, {
+    type:'bar',
+    data: { labels, datasets:[{ label:'Órdenes', data, backgroundColor: labels.map((_,i)=> `rgba(8,240,240,${0.8 - i*0.035})`) }] },
+    options:{ plugins:{ legend:{display:false} }, scales:{ y:{ beginAtZero:true } } }
+  });
+}
+
+/* ========== Helpers to toggle details & filtering ========== */
+function toggleOrderDetails(id){
+  const el = document.getElementById(`details-${id}`);
+  if(!el) return;
+  el.style.display = el.style.display === 'none' ? 'block' : 'none';
+}
+
+function filterClient(name){
+  renderOrdersList(name);
+}
+
+/* ========== Utility escape html ========== */
+function escapeHtml(unsafe){
+  return unsafe.replace(/[&<"']/g, m => ({'&':'&amp;','<':'&lt;','"':'&quot;',"'":'&#039;'}[m]));
+}
+
+/* ========== Initialization ========== */
+function renderAll(){
+  renderClientsTop();
+  renderOrdersList();
+  renderKPIsAndCharts();
+}
+loadAll();
+renderAll();
+
+</script>
+</body>
+</html>
